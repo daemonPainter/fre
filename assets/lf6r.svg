@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -11.02 43.48 22.04" width="43.48mm" height="22.04mm">
+  <!-- Silca CLF6R — profilo LF6R — contorno del grezzo (faccia primaria), millimetri.
+       Coordinate: X=0 sul bordo sinistro della testa, Y=0 sull'asse della testa,
+       Y negativo verso il bordo dei denti. Solo M/L/Q/Z assoluti, nessun arco.
+       Non aggiungere riempimenti: il plugin legge solo il contorno. -->
+  <path id="contorno" d="M 39.48 1.66 L 35.62 -2.11 L 22.32 -2.11 L 22.32 -3.81 L 16.19 -3.81 Q 15.13 -3.81 15.13 -4.87 L 15.13 -4.95 Q 15.13 -9.02 11.06 -9.02 L 4.07 -9.02 Q 0 -9.02 0 -4.95 L 0 4.95 Q 0 9.02 4.07 9.02 L 11.06 9.02 Q 15.13 9.02 15.13 4.95 L 15.13 4.87 Q 15.13 3.81 16.19 3.81 L 37.95 3.75 Z"/>
+</svg>

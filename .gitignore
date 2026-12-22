@@ -1,0 +1,36 @@
+# ==========================
+# EDITOR / OS CLUTTER
+# ==========================
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ==========================
+# SECRETS
+# ==========================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.pfx
+*credentials*.json
+*serviceaccount*.json
+.aws/
+.gcloud/
+.ssh/
+secrets/
+
+# =========================
+# AI
+# =========================
+
+FONTI.md
+SESSIONE.md
+AGENTS.md
+CLAUDE.md
+CONTEXT.md
+MISTRAL.md
+assets/*.md

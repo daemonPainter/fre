@@ -1,0 +1,34 @@
+{
+  "id": "abg3r",
+  "nome": "Silca AGB3R",
+  "asset": "abg3r.svg",
+  "taglio": {
+    "da": [
+      20.54,
+      -2.83
+    ],
+    "a": [
+      36.94,
+      -2.83
+    ]
+  },
+  "fori": [
+    {
+      "cx": 4.82,
+      "cy": 0,
+      "r": 2.4,
+      "anello": 2.92
+    }
+  ],
+  "denti": {
+    "primo": 1.6,
+    "passo": 2.9,
+    "larghezza": 2.6,
+    "fondo": 0.3,
+    "maxProfondita": 1.68,
+    "lama": 5.66,
+    "profili": [
+      "v"
+    ]
+  }
+}

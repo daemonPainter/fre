@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -10.59 43.87 21.19" width="43.87mm" height="21.19mm">
+  <!-- Silca AGB3R — contorno del grezzo (faccia primaria), millimetri.
+       Coordinate: X=0 sul bordo sinistro della testa, Y=0 sull'asse della testa,
+       Y negativo verso il bordo dei denti. Solo M/L/Q/Z assoluti, nessun arco.
+       Non aggiungere riempimenti: il plugin legge solo il contorno. -->
+  <path id="contorno" d="M 39.87 0.8 L 36.94 -2.83 L 20.54 -2.83 L 20.54 -4.46 L 18.16 -4.3 Q 16.7 -4.3 16.7 -5.76 L 16.61 -6.16 Q 16.46 -6.84 15.79 -7.01 L 9.74 -8.53 Q 9.48 -8.59 9.22 -8.53 L 0.88 -6.68 Q 0 -6.48 0 -5.58 L 0 5.59 Q 0 6.48 0.87 6.68 L 9.04 8.54 Q 9.31 8.6 9.58 8.53 L 15.71 6.91 Q 16.46 6.71 16.54 5.94 L 16.7 4.27 Q 16.7 2.81 18.16 2.81 L 37.58 2.83 Z"/>
+</svg>

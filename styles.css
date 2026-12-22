@@ -1,0 +1,35 @@
+/* Frè v2.3 — stile disegno meccanico: foglio bianco, contorni a inchiostro */
+.fre {
+  text-align: center;
+  margin: 0.75em 0;
+}
+
+.fre-name {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  margin-bottom: 0.35em;
+}
+
+.fre svg {
+  max-width: 560px;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+}
+
+/* contorno principale (linea piena spessa) */
+.fre .key-line {
+  fill: none;
+  stroke: #111;
+  stroke-width: 0.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.fre-error {
+  color: var(--text-error);
+  font-size: 0.9em;
+  text-align: left;
+}

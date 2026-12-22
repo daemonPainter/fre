@@ -1,0 +1,9 @@
+{
+  "id": "fre",
+  "name": "Frè",
+  "version": "3.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Disegno meccanico di chiavi a dente di sega dai codici di dentatura nei blocchi key: solo contorni in mm, viste primaria e secondaria, dentature a V. I grezzi sono asset (SVG + dizionario) in assets/: LF6R e ABG3R inclusi, nuovi grezzi senza toccare il codice.",
+  "author": "Personal",
+  "isDesktopOnly": false
+}

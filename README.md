@@ -12,6 +12,8 @@ It is made for fun.
 
 ## Install
 
+Search for *Fre* in *Settings → Community plugins → Browse*, install and enable it. Until it is listed there, install it by hand.
+
 Download `main.js`, `manifest.json` and `styles.css` from the latest release and copy them into `<your vault>/.obsidian/plugins/fre/`. The blanks are inside `main.js`.
 
 Installing from the source code instead? Copy `assets/` too.
@@ -23,7 +25,7 @@ Then enable Frè in *Settings → Community plugins*.
 Write the blank next to `key`, and the code inside the block:
 
 ````
-```key CS206
+```key ABC1T
 12345
 ```
 ````
@@ -41,7 +43,7 @@ No blank means generic key:
 Two optional lines:
 
 ````
-```key CS206
+```key ABC1T
 12345
 name: front door
 view: primary, front
@@ -58,11 +60,9 @@ Drawings are 1:1.
 | Type | Key |
 |---|---|
 | *(none)* | Generic key |
-| `AB14` | Silca AB14 (Abus) |
-| `CS206` | Silca CS206 (CISA) |
-| `K0305` | MG K0305 |
-| `K0405` | MG K0405 (small) |
-| `UL050` | Silca UL050 (universal) |
+| `ABC1T` | Example blank |
+
+The blanks are made up: they are not the profile of any manufacturer.
 
 Only toothed (pin tumbler) keys.
 
@@ -91,7 +91,7 @@ All lengths are in mm.
 | Field | Meaning |
 |---|---|
 | `id` | same as the file name |
-| `name` | brand and blank code |
+| `name` | name of the blank |
 | `blade.length` | from shoulder to tip |
 | `blade.height` | uncut blade |
 | `blade.thickness` | blade thickness |

@@ -6,6 +6,9 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
 
 jobs:
   release:
@@ -13,19 +16,44 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Lint and validate
+        run: |
+          npm ci
+          npm run lint
+          npm run validate
+
       - name: Build
         run: |
-          node scripts/build.js
+          npm run build
           cp manifest.json styles.css dist/
 
-      - name: Publish the release, unless this version already has one
+      - name: Check whether this version is already released
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./manifest.json').version")
+          echo "number=$version" >> "$GITHUB_OUTPUT"
           if gh release view "$version" >/dev/null 2>&1; then
             echo "Version $version is already released: bump it in manifest.json."
-            exit 0
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-          gh release create "$version" dist/main.js dist/manifest.json dist/styles.css \
-            --target "$GITHUB_SHA" --title "$version" --generate-notes
+
+      - name: Attest the release files
+        if: steps.version.outputs.new == 'true'
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+
+      - name: Publish the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          gh release create "$VERSION" dist/main.js dist/manifest.json dist/styles.css \
+            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

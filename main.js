@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Frè - Obsidian plugin (v4.0)
+ * Frè - Obsidian plugin
  * Draws toothed cylinder keys as mechanical drawings: both faces and the front
  * view (blade cross-section), outlines only, dimensions in millimetres.
  * "Frè" is the Lombard dialect word for the smith, the one who makes keys.
@@ -12,7 +12,7 @@
 
  * Code block: the blank goes next to the language, the teeth code inside.
  *
- *   ```key CS206
+ *   ```key ABC1T
  *   12345
  *   ```
  *
@@ -25,7 +25,7 @@
  * The drawing is 1:1 scale (SVG dimensions in millimetres).
  */
 
-const { Plugin } = require('obsidian');
+const obsidian = require('obsidian');
 
 const BLOCK_LANGUAGE = 'key';
 const ASSET_DIR = 'assets';
@@ -108,7 +108,6 @@ function parsePath(d) {
       pqx = x1; pqy = y1; pcx = null; pcy = null;
     } else if (C === 'Z') {
       if (!same([x, y], [sx, sy])) segs.push({ c: 'L', from: [x, y], pts: [sx, sy] });
-      x = sx; y = sy;
       closed = true;
       break;
     } else {
@@ -266,7 +265,7 @@ async function loadAssets(app, dir) {
   }
   const base = dir + '/' + ASSET_DIR;
   const adapter = app.vault.adapter;
-  let files = [];
+  let files;
   try {
     files = ((await adapter.list(base)) || {}).files || [];
   } catch (e) {
@@ -497,47 +496,42 @@ function renderKey(spec) {
   }
   const W = f(x - GAP + PAD), H = f(axis.y1 - axis.y0 + 2 * PAD);
   const label = 'Key ' + spec.blankName + ', code ' + spec.teeth.join('') + ', views: ' + spec.view.join(', ');
-  const style = '<style>' +
-    '.key-line{fill:none;stroke:#111;stroke-width:0.4;stroke-linejoin:round;stroke-linecap:round}' +
-    '.key-detail{fill:none;stroke:#555;stroke-width:0.2;stroke-linejoin:round;stroke-linecap:round}' +
-    '.key-section{fill:none;stroke:#111;stroke-width:0.3;stroke-linejoin:round}' +
-    '</style>';
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H +
-    '" role="img" aria-label="' + escapeHtml(label) + '" class="key-svg">' + style + body + '</svg>';
+    '" role="img" aria-label="' + escapeHtml(label) + '" class="key-svg">' + body + '</svg>';
 }
 
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
-class FrePlugin extends Plugin {
+class FrePlugin extends obsidian.Plugin {
   async onload() {
     await loadAssets(this.app, this.manifest.dir);
-    this.registerMarkdownCodeBlockProcessor(BLOCK_LANGUAGE, (source, el, ctx) => {
+    this.registerMarkdownCodeBlockProcessor(BLOCK_LANGUAGE, async (source, el, ctx) => {
       el.classList.add('fre');
-      const showError = (err) => {
-        el.innerHTML = '<div class="fre-error">' + escapeHtml(err.message) + '</div>';
-      };
-      const draw = (types) => {
-        try {
-          const spec = parseSource(pickType(types), source);
-          el.innerHTML =
-            (spec.name ? '<div class="fre-name">' + escapeHtml(spec.name) + '</div>' : '') +
-            renderKey(spec);
-        } catch (err) {
-          showError(err);
-        }
-      };
-      const info = ctx.getSectionInfo(el);
-      if (info) {
-        const section = info.text.split('\n').slice(info.lineStart, info.lineEnd + 1).join('\n');
-        const types = blockTypes(section, source);
-        if (types.length) return draw(types);
+      try {
+        const spec = parseSource(pickType(await this.findTypes(source, el, ctx)), source);
+        // the SVG is built from parsed numbers only, then read as XML
+        const svg = new DOMParser().parseFromString(renderKey(spec), 'image/svg+xml').documentElement;
+        el.empty();
+        if (spec.name) el.createDiv({ cls: 'fre-name', text: spec.name });
+        el.appendChild(svg);
+      } catch (err) {
+        el.empty();
+        el.createDiv({ cls: 'fre-error', text: err.message });
       }
-      // no section info (e.g. PDF export, embeds): search the whole note
-      const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
-      if (!file) return draw([]);
-      return this.app.vault.cachedRead(file).then((text) => draw(blockTypes(text, source)), showError);
     });
+  }
+
+  async findTypes(source, el, ctx) {
+    const info = ctx.getSectionInfo(el);
+    if (info) {
+      const section = info.text.split('\n').slice(info.lineStart, info.lineEnd + 1).join('\n');
+      const types = blockTypes(section, source);
+      if (types.length) return types;
+    }
+    // no section info (e.g. PDF export, embeds): search the whole note
+    const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
+    return file ? blockTypes(await this.app.vault.cachedRead(file), source) : [];
   }
 }
 

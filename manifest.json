@@ -1,9 +1,9 @@
 {
   "id": "fre",
-  "name": "Frè",
-  "version": "1.1.0",
+  "name": "Fre",
+  "version": "1.2.0",
   "minAppVersion": "1.4.0",
-  "description": "Draws toothed cylinder keys from key code blocks: both faces and front view, in mm. Blanks are JSON + SVG pairs in assets/ (format in blueprint/).",
+  "description": "Draw toothed cylinder keys in your notes, 1:1, from a blank and its teeth code.",
   "author": "daemonPainter",
   "authorUrl": "https://github.com/daemonPainter/fre",
   "isDesktopOnly": false

@@ -37,3 +37,4 @@ assets/*.md
 
 # Build output
 dist/
+node_modules/

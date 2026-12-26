@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          node scripts/build.js
+          cp manifest.json styles.css dist/
+
+      - name: Publish the release, unless this version already has one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Version $version is already released: bump it in manifest.json."
+            exit 0
+          fi
+          gh release create "$version" dist/main.js dist/manifest.json dist/styles.css \
+            --target "$GITHUB_SHA" --title "$version" --generate-notes

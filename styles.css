@@ -1,0 +1,28 @@
+/* Frè v4.0 — mechanical drawing style: white sheet, ink outlines */
+.fre {
+  text-align: center;
+  margin: 0.75em 0;
+}
+
+.fre-name {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  margin-bottom: 0.35em;
+}
+
+/* 1:1 scale: no resizing, scroll if it does not fit */
+.fre {
+  overflow-x: auto;
+}
+
+.fre svg {
+  background: #fff;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+}
+
+.fre-error {
+  color: var(--text-error);
+  font-size: 0.9em;
+  text-align: left;
+}

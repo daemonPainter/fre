@@ -34,3 +34,6 @@ CLAUDE.md
 CONTEXT.md
 MISTRAL.md
 assets/*.md
+
+# Build output
+dist/

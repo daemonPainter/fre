@@ -12,12 +12,9 @@ It is made for fun.
 
 ## Install
 
-Copy these into `<your vault>/.obsidian/plugins/fre/`:
+Download `main.js`, `manifest.json` and `styles.css` from the latest release and copy them into `<your vault>/.obsidian/plugins/fre/`. The blanks are inside `main.js`.
 
-- `main.js`
-- `manifest.json`
-- `styles.css`
-- `assets/`
+Installing from the source code instead? Copy `assets/` too.
 
 Then enable Frè in *Settings → Community plugins*.
 
@@ -144,7 +141,11 @@ node blueprint/validate.js <id>
 
 ### 5. Send it
 
-Open a pull request with the two files. Say in the description how you got the measurements.
+Open a pull request to the `prod` branch with the two files. Say in the description how you got the measurements.
+
+## Releasing
+
+Work happens on `prod`. To release, bump `version` in `manifest.json` and merge `prod` into `main`: a GitHub action builds the plugin and publishes the release.
 
 ## License
 

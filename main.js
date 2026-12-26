@@ -144,6 +144,8 @@ function reverseLoop(loop) {
 // ---------------------------------------------------------------------------
 const ASSETS = Object.create(null);
 const ASSET_ERRORS = [];
+// filled by scripts/build.js for releases; null = read assets/ at startup
+const BUNDLED_ASSETS = null;
 
 // The SVG is never copied into the note: only its numbers are read and the
 // drawing is written from scratch, so a third-party asset cannot inject code.
@@ -248,6 +250,16 @@ function registerAsset(dict, svgText) {
 }
 
 async function loadAssets(app, dir) {
+  if (BUNDLED_ASSETS) {
+    for (const [dict, svg] of BUNDLED_ASSETS) {
+      try {
+        registerAsset(dict, svg);
+      } catch (e) {
+        ASSET_ERRORS.push(dict.id + ': ' + e.message);
+      }
+    }
+    return;
+  }
   if (!dir) {
     ASSET_ERRORS.push('Unknown plugin folder: cannot read assets/.');
     return;

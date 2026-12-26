@@ -1,66 +1,50 @@
 'use strict';
 
 /**
- * Frè - plugin per Obsidian (v3.0)
- * Disegna chiavi a dente di sega (warded) come disegno meccanico: solo contorni
- * a inchiostro su foglio bianco, misure in millimetri, due facce (vista
- * primaria e secondaria), nessun tratteggio e nessun riempimento.
- * Input: codice della dentatura (bitting), come l'app KeyCopier di Flipper Zero.
- * "Frè" nel dialetto lombardo è il fabbro, colui che crea le chiavi.
+ * Frè - Obsidian plugin (v4.0)
+ * Draws toothed cylinder keys as mechanical drawings: both faces and the front
+ * view (blade cross-section), outlines only, dimensions in millimetres.
+ * "Frè" is the Lombard dialect word for the smith, the one who makes keys.
  *
- * v3.0: i grezzi sono ASSET, non più geometria parametrica. Per aggiungere una
- * chiave basta mettere in `assets/` una coppia di file e non toccare il codice:
+ * Each key blank is a pair of files in `assets/`: <id>.json (blade and cuts) and
+ * <id>.svg (drawing). The format is described in blueprint/.
  *
- *   assets/<id>.svg   contorno del grezzo (faccia primaria, senza denti),
- *                     in millimetri, un solo <path id="contorno">, dialetto
- *                     M L H V C S Q T Z (assoluto o relativo, niente archi).
- *                     X=0 sul bordo sinistro della testa, Y=0 sull'asse della
- *                     testa, Y negativo verso il bordo dei denti.
- *   assets/<id>.json  dizionario: qual è il bordo dei denti (segmento `taglio`),
- *                     dove sono i fori, passo/kerf/profondità ammessi, profili.
+
+ * Code block: the blank goes next to the language, the teeth code inside.
  *
- * Il plugin legge il dizionario, taglia il contorno sul segmento `taglio` e
- * ricuce la lama inserendo i tagli. Nessuna maschera, nessun riempimento: il
- * taglio è un vero cambio di bordo.
+ *   ```key CS206
+ *   12345
+ *   ```
  *
- *   tipo: id di un grezzo in assets/ (LF6R, ABG3R)
- *   denti: codice della dentatura, primo dente = quello vicino alla punta
- *   scala: profondità massima (default = massimo dei valori)
- *   passo: passo dei tagli in mm (default del grezzo)
- *   nome: didascalia sopra il disegno
- *   vista: primaria | secondaria | entrambe (default)
+ * Without a blank (plain ```key) the generic one is used.
+ * The code has one digit per pin, from head to tip. Optional lines:
+ *   name: caption above the drawing
+ *   view: one or more of primary, secondary, front (e.g. "primary, front");
+ *         without this line all three are drawn, always in that order
  *
- * Profili dei denti: per ora solo `v`. Il dizionario dichiara in
- * `denti.profili` quali sono ammessi per quel grezzo.
- *
- * Blocchi supportati: ```key e ```chiave
+ * The drawing is 1:1 scale (SVG dimensions in millimetres).
  */
 
 const { Plugin } = require('obsidian');
 
-const BLOCK_LANGUAGES = ['key', 'chiave'];
+const BLOCK_LANGUAGE = 'key';
 const ASSET_DIR = 'assets';
-const PROFILI = { v: 'dente a V' };
-const TIPO_ALIAS = { clf6r: 'lf6r', agb3r: 'abg3r' };
+const DEFAULT_BLANK = 'generic';
 
+const VIEW_ORDER = ['primary', 'secondary', 'front'];
 const VIEWS = {
-  primaria: 'primary', primario: 'primary', primary: 'primary',
-  secondaria: 'secondary', secondario: 'secondary', secondary: 'secondary',
-  entrambe: 'both', both: 'both',
+  primary: ['primary'],
+  secondary: ['secondary'],
+  front: ['front'],
+  both: ['primary', 'secondary'],
+  all: VIEW_ORDER,
 };
 
-const FIELD_ALIASES = {
-  tipo: 'type', type: 'type',
-  denti: 'depths', teeth: 'depths', codice: 'depths', code: 'depths', bitting: 'depths',
-  scala: 'scala', scale: 'scala', max: 'scala',
-  gole: 'grooves', grooves: 'grooves',
-  passo: 'pitch', pitch: 'pitch', spacing: 'pitch',
-  nome: 'name', name: 'name', label: 'name',
-  vista: 'view', view: 'view',
-};
+const FIELDS = ['name', 'view'];
 
 const f = (v) => (Math.round(v * 100) / 100).toString();
 const same = (a, b, eps) => Math.abs(a[0] - b[0]) <= (eps || 1e-6) && Math.abs(a[1] - b[1]) <= (eps || 1e-6);
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
 function escapeHtml(s) {
   return String(s)
@@ -71,8 +55,7 @@ function escapeHtml(s) {
 }
 
 // ---------------------------------------------------------------------------
-// Percorso SVG: lettura nel dialetto ammesso, scrittura, inversione.
-// Ogni segmento tiene il punto di partenza (`from`) e i punti di arrivo/controllo.
+// SVG path: parsing of the allowed dialect, writing, reversing.
 // ---------------------------------------------------------------------------
 const TOKEN_RE = /[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
 
@@ -81,21 +64,21 @@ function parsePath(d) {
   let i = 0;
   let x = 0, y = 0, sx = 0, sy = 0;
   let pcx = null, pcy = null, pqx = null, pqy = null;
-  let cmd = null, start = null, mosse = 0;
+  let cmd = null, start = null, moves = 0, closed = false;
   const segs = [];
   const num = () => {
     const v = parseFloat(toks[i++]);
-    if (!isFinite(v)) throw new Error('Numero mancante nel path dell\'asset.');
+    if (!isFinite(v)) throw new Error('Missing number in asset path.');
     return v;
   };
   while (i < toks.length) {
     if (/[a-zA-Z]/.test(toks[i])) cmd = toks[i++];
-    else if (!cmd) throw new Error('Path dell\'asset senza comando iniziale.');
+    else if (!cmd) throw new Error('Asset path has no initial command.');
     const rel = cmd === cmd.toLowerCase();
     const C = cmd.toUpperCase();
     if (C === 'M') {
       const nx = (rel ? x : 0) + num(), ny = (rel ? y : 0) + num();
-      if (++mosse > 1) throw new Error('L\'asset deve contenere un solo sottopercorso (il contorno): metti i fori nel dizionario.');
+      if (++moves > 1) throw new Error('A path must have a single subpath: use more <path> elements for other strokes.');
       start = [nx, ny]; sx = nx; sy = ny; x = nx; y = ny;
       cmd = rel ? 'l' : 'L';
       pcx = pcy = pqx = pqy = null;
@@ -126,13 +109,14 @@ function parsePath(d) {
     } else if (C === 'Z') {
       if (!same([x, y], [sx, sy])) segs.push({ c: 'L', from: [x, y], pts: [sx, sy] });
       x = sx; y = sy;
+      closed = true;
       break;
     } else {
-      throw new Error('Comando "' + cmd + '" non ammesso nel path dell\'asset: usa M L H V C S Q T Z.');
+      throw new Error('Command "' + cmd + '" not allowed in asset path: use M L H V C S Q T Z.');
     }
   }
-  if (!start || !segs.length) throw new Error('Path dell\'asset vuoto o chiuso subito.');
-  return { start, segs };
+  if (!start || !segs.length) throw new Error('Asset path is empty or closed immediately.');
+  return { start, segs, closed };
 }
 
 function toD(start, segs) {
@@ -141,7 +125,7 @@ function toD(start, segs) {
   return d;
 }
 
-// Inverte il verso del contorno (i tagli si inseriscono sempre da testa a punta).
+// Reverses the outline direction (cuts are always inserted from head to tip).
 function reverseLoop(loop) {
   const out = [];
   for (let i = loop.segs.length - 1; i >= 0; i--) {
@@ -156,59 +140,116 @@ function reverseLoop(loop) {
 }
 
 // ---------------------------------------------------------------------------
-// Asset: registro, validazione, caricamento da assets/
+// Assets: SVG parsing, validation, loading from assets/
 // ---------------------------------------------------------------------------
-const ASSETS = {};
-const ASSET_ERRORI = [];
+const ASSETS = Object.create(null);
+const ASSET_ERRORS = [];
 
-function pointOnLoop(loop, p) {
-  let cur = loop.start;
-  for (const s of loop.segs) {
-    if (same(cur, p, 1e-3)) return true;
-    cur = s.pts.slice(-2);
-  }
-  return false;
-}
-
-function validaAsset(dict, loop) {
-  const manca = (k) => { throw new Error('dizionario incompleto: manca "' + k + '".'); };
-  if (!dict.id) manca('id');
-  if (!dict.asset) manca('asset');
-  const t = dict.taglio || manca('taglio');
-  if (!Array.isArray(t.da) || !Array.isArray(t.a)) manca('taglio.da / taglio.a');
-  if (!pointOnLoop(loop, t.da)) throw new Error('taglio.da non sta sul contorno dell\'asset.');
-  if (!pointOnLoop(loop, t.a)) throw new Error('taglio.a non sta sul contorno dell\'asset.');
-  if (Math.abs(t.da[1] - t.a[1]) > 1e-3) throw new Error('taglio: il bordo dei denti deve essere orizzontale.');
-  if (Math.abs(t.a[0] - t.da[0]) < 5) throw new Error('taglio: bordo dei denti troppo corto.');
-  const d = dict.denti || manca('denti');
-  ['primo', 'passo', 'larghezza', 'fondo', 'maxProfondita', 'lama'].forEach((k) => {
-    if (typeof d[k] !== 'number') manca('denti.' + k);
-  });
-  if (!Array.isArray(d.profili) || !d.profili.length) manca('denti.profili');
-  if (d.profili.indexOf('v') < 0) throw new Error('il grezzo non dichiara il profilo "v" in denti.profili.');
-  if (d.maxProfondita > d.lama / 2 + 1e-9) throw new Error('denti.maxProfondita supera metà lama.');
-  if (d.primo < d.larghezza / 2 - 1e-9) throw new Error('denti.primo troppo piccolo: il primo taglio uscirebbe dal bordo dei denti.');
-  if (!Array.isArray(dict.fori)) dict.fori = [];
-  for (const foro of dict.fori) {
-    if (typeof foro.cx !== 'number' || typeof foro.cy !== 'number' || typeof foro.r !== 'number') {
-      manca('fori[i].cx/cy/r');
+// The SVG is never copied into the note: only its numbers are read and the
+// drawing is written from scratch, so a third-party asset cannot inject code.
+function parseSvg(text) {
+  const clean = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<metadata[\s>][\s\S]*?<\/metadata>/g, '').replace(/<\?[\s\S]*?\?>/g, '');
+  const out = { outline: null, section: null, cut: null, circles: [], details: [] };
+  for (const m of clean.matchAll(/<\s*([a-zA-Z][\w:-]*)([^>]*)>/g)) {
+    const tag = m[1], attr = {};
+    for (const a of m[2].matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g)) attr[a[1]] = a[2];
+    if (['svg', 'title', 'desc'].indexOf(tag) >= 0) continue;
+    if (['path', 'circle', 'line'].indexOf(tag) < 0) throw new Error('element <' + tag + '> not allowed: use path, circle, line.');
+    if (attr.transform !== undefined) throw new Error('transform attribute not allowed: apply it to the coordinates.');
+    const num = (k) => {
+      const v = Number(attr[k]);
+      if (attr[k] === undefined || !isFinite(v)) throw new Error('<' + tag + '>: missing number "' + k + '".');
+      return v;
+    };
+    const classes = (attr.class || '').split(/\s+/);
+    const face = classes.indexOf('primary') >= 0 ? 'primary' : classes.indexOf('secondary') >= 0 ? 'secondary' : null;
+    if (tag === 'line') {
+      if (attr.id !== 'cut') throw new Error('the only <line> allowed is id="cut".');
+      out.cut = { from: [num('x1'), num('y1')], to: [num('x2'), num('y2')] };
+    } else if (tag === 'circle') {
+      out.circles.push({ cx: num('cx'), cy: num('cy'), r: num('r'), face });
+    } else {
+      const loop = parsePath(attr.d || '');
+      if (attr.id === 'outline' || attr.id === 'section') {
+        if (!loop.closed) throw new Error('path "' + attr.id + '" must end with Z.');
+        out[attr.id] = loop;
+      } else if (classes.indexOf('detail') >= 0) {
+        out.details.push({ loop, face });
+      } else {
+        throw new Error('every <path> needs id="outline", id="section" or class="detail".');
+      }
     }
   }
+  for (const k of ['outline', 'section', 'cut']) if (!out[k]) throw new Error('the SVG has no id="' + k + '".');
+  return out;
 }
 
-function registraAsset(dict, svgText) {
-  const m = svgText.match(/<path[^>]*\bid="contorno"[^>]*\bd="([^"]+)"/)
-    || svgText.match(/<path[^>]*\bd="([^"]+)"[^>]*\bid="contorno"/);
-  if (!m) throw new Error('asset senza <path id="contorno" d="...">.');
-  const loop = parsePath(m[1]);
-  validaAsset(dict, loop);
-  ASSETS[dict.id] = { dict, loop };
+function points(loop) {
+  const out = [loop.start];
+  for (const s of loop.segs) for (let i = 0; i < s.pts.length; i += 2) out.push([s.pts[i], s.pts[i + 1]]);
+  return out;
+}
+
+function bounds(pts) {
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+
+function validateAsset(dict, svg) {
+  const num = (obj, path) => {
+    const v = path.split('.').reduce((o, k) => (o || {})[k], obj);
+    if (typeof v !== 'number' || !isFinite(v)) throw new Error('missing number "' + path + '".');
+    return v;
+  };
+  if (!/^[a-z0-9]+$/.test(dict.id || '')) throw new Error('missing "id": lowercase letters and digits only.');
+  const L = num(dict, 'blade.length'), H = num(dict, 'blade.height'), T = num(dict, 'blade.thickness');
+  const n = num(dict, 'pins.count'), angle = num(dict, 'pins.angle'), flat = num(dict, 'pins.flat');
+  const p = dict.pins;
+  if (!Number.isInteger(n) || n < 1) throw new Error('pins.count must be a positive integer.');
+  if (!(angle > 0 && angle < 180) || flat < 0) throw new Error('pins.angle or pins.flat out of range.');
+  if (!Array.isArray(p.positions) || p.positions.length !== n) throw new Error('pins.positions must have ' + n + ' values.');
+  if (p.positions.some((x, i) => typeof x !== 'number' || (i && x <= p.positions[i - 1]))) {
+    throw new Error('pins.positions must increase from head to tip.');
+  }
+  const codes = Object.keys(p.heights || {});
+  if (!codes.length || codes.some((c) => !/^\d$/.test(c))) throw new Error('pins.heights: keys are digits from 0 to 9.');
+  const heights = Object.values(p.heights);
+  if (heights.some((h) => typeof h !== 'number' || h > H || h < H / 2)) {
+    throw new Error('pins.heights: each value must be between half and full blade height.');
+  }
+
+  // consistency between JSON and drawing
+  const cut = svg.cut;
+  if (Math.abs(cut.from[1] - cut.to[1]) > 1e-3 || cut.to[0] <= cut.from[0]) {
+    throw new Error('the "cut" line must be horizontal, from left to right.');
+  }
+  openAtTeeth(svg.outline, cut.from, cut.to);
+  const o = bounds(points(svg.outline)), s = bounds(points(svg.section));
+  const blade = bounds(points(svg.outline).filter((q) => q[0] > cut.from[0] + 1));
+  const close = (a, b) => Math.abs(a - b) <= 0.15;
+  if (o.x0 < -1e-6) throw new Error('the outline must have X >= 0.');
+  if (!close(o.x1 - cut.from[0], L)) throw new Error('blade.length (' + L + ') differs from the drawing (' + f(o.x1 - cut.from[0]) + ').');
+  if (!close(blade.y1 - cut.from[1], H)) throw new Error('blade.height (' + H + ') differs from the drawing (' + f(blade.y1 - cut.from[1]) + ').');
+  if (!close(s.x1 - s.x0, T) || !close(s.y1 - s.y0, H)) {
+    throw new Error('the section (' + f(s.x1 - s.x0) + ' x ' + f(s.y1 - s.y0) + ') does not match thickness x height.');
+  }
+  // even the deepest cut must stay within the cut line
+  const half = (H - Math.min(...heights)) * Math.tan(angle * Math.PI / 360) + flat / 2;
+  if (p.positions[0] - half < -1e-6 || p.positions[n - 1] + half > cut.to[0] - cut.from[0] + 1e-6) {
+    throw new Error('pins.positions: a deep cut would go past the cut line.');
+  }
+}
+
+function registerAsset(dict, svgText) {
+  const svg = parseSvg(svgText);
+  validateAsset(dict, svg);
+  ASSETS[dict.id] = { dict, svg };
   return ASSETS[dict.id];
 }
 
-async function caricaAsset(app, dir) {
+async function loadAssets(app, dir) {
   if (!dir) {
-    ASSET_ERRORI.push('Cartella della plugin sconosciuta: impossibile leggere assets/.');
+    ASSET_ERRORS.push('Unknown plugin folder: cannot read assets/.');
     return;
   }
   const base = dir + '/' + ASSET_DIR;
@@ -217,242 +258,239 @@ async function caricaAsset(app, dir) {
   try {
     files = ((await adapter.list(base)) || {}).files || [];
   } catch (e) {
-    ASSET_ERRORI.push('Cartella assets/ non leggibile (' + base + '): ' + e.message);
+    ASSET_ERRORS.push('Cannot read assets/ folder (' + base + '): ' + e.message);
     return;
   }
   for (const path of files.filter((p) => p.endsWith('.json'))) {
+    const file = path.split('/').pop();
     try {
       const dict = JSON.parse(await adapter.read(path));
-      const svgText = await adapter.read(base + '/' + dict.asset);
-      registraAsset(dict, svgText);
+      if (file !== dict.id + '.json') throw new Error('the file name must be <id>.json.');
+      registerAsset(dict, await adapter.read(base + '/' + dict.id + '.svg'));
     } catch (e) {
-      ASSET_ERRORI.push(path.split('/').pop() + ': ' + e.message);
+      ASSET_ERRORS.push(file + ': ' + e.message);
+      console.warn('Frè: asset ' + file + ' not loaded: ' + e.message);
     }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Inserimento dei tagli
+// Cut insertion
 // ---------------------------------------------------------------------------
-// Apre il contorno sul bordo dei denti: si parte dalla punta (`a`) e si gira
-// attorno alla chiave fino alla testa (`da`), saltando il segmento da-a.
-function openAtTeeth(loop, da, a) {
-  let L = loop;
-  const dirOf = (lp) => lp.segs.find((s) => s.c === 'L' && same(s.from, da) && same(s.pts, a));
-  if (!dirOf(L)) {
-    L = reverseLoop(L);
-    if (!dirOf(L)) throw new Error('taglio: il segmento dichiarato non è un lato dritto del contorno.');
+// Opens the outline on the toothed edge: starts at the tip end (`to`) and goes
+// around the key to the head end (`from`), skipping the from-to segment.
+function openAtTeeth(loop, from, to) {
+  const isCutSide = (s) => s.c === 'L' && same(s.from, from) && same(s.pts, to);
+  let oriented = loop;
+  if (!oriented.segs.some(isCutSide)) {
+    oriented = reverseLoop(loop);
+    if (!oriented.segs.some(isCutSide)) throw new Error('cut: the line is not a straight side of the outline.');
   }
-  const segs = L.segs;
-  const k = segs.findIndex((s) => s.c === 'L' && same(s.from, da) && same(s.pts, a));
+  const segs = oriented.segs;
+  const k = segs.findIndex(isCutSide);
   const out = [];
   for (let i = 1; i < segs.length; i++) out.push(segs[(k + i) % segs.length]);
-  return { start: a, segs: out };
+  return { start: to, segs: out };
 }
 
-function versoInterno(loop, yEdge) {
-  let sy = 0;
-  for (const p of [loop.start].concat(loop.segs.map((s) => s.pts))) sy += p[1];
-  const cy = sy / (1 + loop.segs.reduce((n, s) => n + s.pts.length / 2, 0));
+// +1 if the inside of the key is at Y greater than the edge, -1 otherwise.
+function inwardDirection(loop, yEdge) {
+  // vertices only: start and end point of each segment (no control points)
+  const ys = [loop.start[1]].concat(loop.segs.map((s) => s.pts[s.pts.length - 1]));
+  const cy = ys.reduce((sum, y) => sum + y, 0) / ys.length;
   return cy > yEdge ? 1 : -1;
 }
 
-// Un taglio a V: ingresso a c-cw, fondo raccordato, uscita a c+cw (da testa a punta).
-function cutSegs(cx, yEdge, depth, denti, dirY) {
-  const cw = denti.larghezza / 2;
-  const r = denti.fondo;
-  const kr = Math.min(cw, r * 1.2);
-  const yy = yEdge + depth * dirY;
-  return [
-    { c: 'L', pts: [cx - cw, yEdge] },
-    { c: 'L', pts: [cx - kr, yy - r * dirY] },
-    { c: 'Q', pts: [cx, yy, cx + kr, yy - r * dirY] },
-    { c: 'L', pts: [cx + cw, yEdge] },
-  ];
-}
-
-function insertCuts(open, dict, spec) {
-  const denti = dict.denti;
-  const da = dict.taglio.da, a = dict.taglio.a;
-  const yEdge = a[1];
-  const dirY = versoInterno({ start: open.start, segs: open.segs }, yEdge);
-  const unit = spec.maxDepth / spec.scala;
-  const segs = open.segs.map((s) => ({ c: s.c, from: s.from, pts: s.pts.slice() }));
-  let cur = open.start;
-  // dal dente più vicino alla punta a quello verso la testa (X decrescente)
-  for (let i = spec.depths.length - 1; i >= 0; i--) {
-    const depth = spec.depths[i] * unit;
-    if (depth <= 0) continue;
-    const cx = a[0] - denti.primo - i * spec.pitch;
-    for (const s of cutSegs(cx, yEdge, depth, denti, dirY)) {
-      segs.push({ c: s.c, from: cur, pts: s.pts });
-      cur = s.pts.slice(-2);
+// Profile of the toothed edge: at each point the deepest of all the pin V-cuts
+// wins. Returns the [x, depth] vertices from the shoulder to the tip.
+function cutProfile(blade, pins, cut, teeth) {
+  const x0 = cut.from[0], x1 = cut.to[0];
+  const t = Math.tan(pins.angle * Math.PI / 360); // X advance per mm of depth
+  const h = pins.flat / 2;
+  const cuts = teeth.map((digit, i) => ({ c: x0 + pins.positions[i], d: blade.height - pins.heights[digit] }));
+  const depthAt = (x) => cuts.reduce((max, k) => Math.max(max, k.d - Math.max(0, Math.abs(x - k.c) - h) / t), 0);
+  // points where the profile may change slope
+  const xs = [x0, x1];
+  for (const k of cuts) {
+    xs.push(k.c - h - k.d * t, k.c - h, k.c + h, k.c + h + k.d * t);
+    for (const j of cuts) {
+      xs.push((k.c + j.c + (k.d - j.d) * t) / 2); // two flanks meeting
+      xs.push(k.c - h - (k.d - j.d) * t, k.c + h + (k.d - j.d) * t); // flank and flat
     }
   }
-  return { start: open.start, segs, closed: true };
+  const out = [];
+  for (const x of xs.filter((v) => v >= x0 - 1e-9 && v <= x1 + 1e-9).sort((a, b) => a - b)) {
+    const q = [x, depthAt(x)];
+    if (out.length && x - out[out.length - 1][0] < 1e-6) continue;
+    // drop collinear vertices
+    while (out.length > 1) {
+      const a = out[out.length - 2], b = out[out.length - 1];
+      if (Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) > 1e-6) break;
+      out.pop();
+    }
+    out.push(q);
+  }
+  return out;
+}
+
+function insertCuts(open, dict, cut, teeth) {
+  const yEdge = cut.to[1];
+  const dir = inwardDirection(open, yEdge);
+  const segs = open.segs.slice();
+  let cur = cut.from;
+  for (const [x, depth] of cutProfile(dict.blade, dict.pins, cut, teeth).slice(1)) {
+    const next = [x, yEdge + depth * dir];
+    segs.push({ c: 'L', from: cur, pts: next });
+    cur = next;
+  }
+  return { start: open.start, segs };
 }
 
 // ---------------------------------------------------------------------------
-// Lettura del blocco
+// Code block parsing
 // ---------------------------------------------------------------------------
-function parseDepths(raw) {
+function parseTeeth(raw) {
   let tokens = raw.trim().split(/[\s,;.\-\u2013_|]+/).filter(Boolean);
   if (tokens.length === 1 && /^\d{2,}$/.test(tokens[0])) tokens = tokens[0].split('');
-  if (!tokens.length) return null;
-  const depths = [];
-  for (const t of tokens) {
-    if (!/^\d$/.test(t)) return null;
-    depths.push(parseInt(t, 10));
+  if (!tokens.length || tokens.some((t) => !/^\d$/.test(t))) return null;
+  return tokens.map(Number);
+}
+
+function blankList() {
+  const ids = Object.keys(ASSETS).sort().map((k) => k.toUpperCase());
+  const errors = ASSET_ERRORS.length ? ' (not loaded: ' + ASSET_ERRORS.join('; ') + ')' : '';
+  return (ids.join(', ') || 'none') + errors;
+}
+
+// Obsidian passes only the block body to the processor, so the word after
+// "key" has to be read from the Markdown text. Returns the blank types of all
+// the key blocks in `markdown` whose body is `source` (callouts included).
+function blockTypes(markdown, source) {
+  const normalize = (lines) => lines.map((l) => l.trim()).join('\n').trim();
+  const wanted = normalize(source.split(/\r?\n/));
+  const lines = markdown.split(/\r?\n/).map((l) => l.replace(/^(\s*>)+ ?/, ''));
+  const types = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i].match(/^\s*(`{3,}|~{3,})\s*(.*)$/);
+    if (!open) continue;
+    const close = new RegExp('^\\s*' + open[1][0] + '{' + open[1].length + ',}\\s*$');
+    let end = i + 1;
+    while (end < lines.length && !close.test(lines[end])) end++;
+    const [language, type] = open[2].trim().split(/\s+/);
+    if ((language || '').toLowerCase() === BLOCK_LANGUAGE && normalize(lines.slice(i + 1, end)) === wanted) {
+      types.push((type || '').toLowerCase());
+    }
+    i = end;
   }
-  return depths;
+  return Array.from(new Set(types));
 }
 
-function idGrezzo(value) {
-  const v = String(value).toLowerCase();
-  if (ASSETS[v]) return v;
-  if (TIPO_ALIAS[v] && ASSETS[TIPO_ALIAS[v]]) return TIPO_ALIAS[v];
-  return null;
+function pickType(types) {
+  if (types.length > 1) {
+    throw new Error('Cannot tell which blank this block uses: identical codes with different types. Add a "name:" line.');
+  }
+  // no matching block found: do not guess, the note may name a blank
+  if (!types.length) throw new Error('Cannot read the blank type of this block.');
+  return types[0];
 }
 
-function elencoGrezzi() {
-  const ids = Object.keys(ASSETS).map((k) => ASSETS[k].dict.id.toUpperCase());
-  if (ids.length) return ids.join(', ');
-  return 'nessun asset caricato' + (ASSET_ERRORI.length ? ' (' + ASSET_ERRORI.join('; ') + ')' : '');
-}
-
-function parseSource(source) {
-  const spec = {
-    id: null, depths: null, scala: null, pitch: null, name: null, view: 'both',
-  };
-  let bare = null;
+function parseSource(type, source) {
+  const id = (type || DEFAULT_BLANK).toLowerCase();
+  if (!ASSETS[id]) throw new Error('Blank not available: "' + id + '". Loaded: ' + blankList() + '.');
+  const spec = { id, teeth: null, name: null, view: VIEW_ORDER };
   for (const rawLine of source.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#') || line.startsWith('//')) continue;
     const kv = line.match(/^([A-Za-z0-9]+)\s*[:=]\s*(.+)$/);
     if (kv) {
-      const field = FIELD_ALIASES[kv[1].toLowerCase()];
+      const field = kv[1].toLowerCase();
       const value = kv[2].trim();
-      if (!field) throw new Error('Campo non riconosciuto: "' + kv[1] + '".');
-      if (field === 'type') {
-        const id = idGrezzo(value);
-        if (!id) throw new Error('Grezzo non disponibile: "' + value + '". Caricati: ' + elencoGrezzi() + '.');
-        spec.id = id;
-      } else if (field === 'depths') {
-        const d = parseDepths(value);
-        if (!d) throw new Error('Codice denti non valido: "' + value + '". Usa cifre 0-9 separate da spazi.');
-        spec.depths = d;
-      } else if (field === 'scala') {
-        const s = parseInt(value, 10);
-        if (!Number.isInteger(s) || s < 1 || s > 9) {
-          throw new Error('Scala non valida: "' + value + '". Usa un numero da 1 a 9.');
-        }
-        spec.scala = s;
-      } else if (field === 'grooves') {
-        // accettato per compatibilita': le gole non si disegnano piu' (v2.12)
-        const g = parseInt(value, 10);
-        if (!Number.isInteger(g) || g < 0 || g > 4) {
-          throw new Error('Gole non valide: "' + value + '". Usa un numero da 0 a 4.');
-        }
-      } else if (field === 'pitch') {
-        const p = parseFloat(value.replace(',', '.'));
-        if (!Number.isFinite(p) || p < 0.5 || p > 20) {
-          throw new Error('Passo non valido: "' + value + '". Usa un numero in mm (0.5-20).');
-        }
-        spec.pitch = p;
-      } else if (field === 'name') {
+      if (FIELDS.indexOf(field) < 0) throw new Error('Unknown field: "' + kv[1] + '". Use ' + FIELDS.join(', ') + '.');
+      if (field === 'name') {
         spec.name = value;
-      } else if (field === 'view') {
-        const v = VIEWS[value.toLowerCase()];
-        if (!v) throw new Error('Vista non valida: "' + value + '". Usa "primaria", "secondaria" o "entrambe".');
-        spec.view = v;
+      } else {
+        // any combination; drawing order is always VIEW_ORDER
+        const choices = value.toLowerCase().split(/[\s,;+]+/).filter((v) => v && v !== 'and');
+        if (!choices.length || choices.some((v) => !has(VIEWS, v))) {
+          throw new Error('Invalid view: "' + value + '". Use one or more of primary, secondary, front.');
+        }
+        const wanted = [].concat(...choices.map((v) => VIEWS[v]));
+        spec.view = VIEW_ORDER.filter((v) => wanted.indexOf(v) >= 0);
       }
     } else if (/^[0-9][0-9\s,;.\-\u2013_|]*$/.test(line)) {
-      bare = parseDepths(line);
+      spec.teeth = parseTeeth(line);
+      if (!spec.teeth) throw new Error('Invalid teeth code: "' + line + '". Use digits 0-9.');
     } else {
-      throw new Error('Riga non interpretabile: "' + line + '".');
+      throw new Error('Cannot read line: "' + line + '".');
     }
   }
-  if (!spec.id) throw new Error('Manca il tipo di grezzo. Es.: "tipo: LF6R". Caricati: ' + elencoGrezzi() + '.');
-  const asset = ASSETS[spec.id];
-  if (!spec.depths && bare) spec.depths = bare;
-  if (!spec.depths) throw new Error('Manca il codice dei denti. Es.: "denti: 1 2 3 4 5".');
-  const denti = asset.dict.denti;
-  let scala = spec.scala || Math.max(...spec.depths);
-  if (scala < 1) scala = 1;
-  if (spec.depths.some((d) => d > scala)) throw new Error('Una profondità supera la scala ' + scala + '.');
-  spec.scala = scala;
-  spec.pitch = spec.pitch || denti.passo;
-  // REGOLA: il taglio non supera mai metà lama (il dizionario la dichiara)
-  spec.maxDepth = Math.min(denti.maxProfondita, denti.lama / 2);
-  const cw = denti.larghezza / 2;
-  // centro del primo dente = punta - primo; il taglio più arretrato deve stare
-  // dentro il bordo dei denti (da + mezza larghezza)
-  const spazio = (asset.dict.taglio.a[0] - denti.primo) - (asset.dict.taglio.da[0] + cw);
-  const maxN = Math.floor(spazio / spec.pitch) + 1;
-  if (spec.depths.length > maxN) {
-    throw new Error('Troppi denti (' + spec.depths.length + ') per il grezzo "' + asset.dict.id.toUpperCase() +
-      '" con passo ' + spec.pitch + 'mm: al massimo ' + maxN + '.');
+  const { dict } = ASSETS[spec.id];
+  if (!spec.teeth) throw new Error('Missing teeth code, e.g. 12345.');
+  const pins = dict.pins;
+  if (spec.teeth.length !== pins.count) {
+    throw new Error('Blank "' + spec.id.toUpperCase() + '" has ' + pins.count +
+      ' pins: ' + pins.count + ' digits needed, not ' + spec.teeth.length + '.');
   }
-  spec.lama = denti.lama;
-  spec.nomeGrezzo = asset.dict.nome || asset.dict.id.toUpperCase();
+  const unknown = spec.teeth.find((c) => !has(pins.heights, c));
+  if (unknown !== undefined) {
+    throw new Error('Digit ' + unknown + ' not available. Allowed: ' + Object.keys(pins.heights).join(' ') + '.');
+  }
+  spec.blankName = dict.name || spec.id.toUpperCase();
   return spec;
 }
 
 // ---------------------------------------------------------------------------
-// Disegno
+// Drawing
 // ---------------------------------------------------------------------------
 const PAD = 3;
+const GAP = 6;
 
+const drawPath = (loop, cls) =>
+  '<path d="' + toD(loop.start, loop.segs) + (loop.closed ? ' Z' : '') + '" class="' + cls + '"/>';
+
+// One face (primary or secondary) with the cuts inserted.
 function renderFace(spec, face) {
-  const asset = ASSETS[spec.id];
-  const loop = asset.loop;
-  const open = openAtTeeth(loop, asset.dict.taglio.da, asset.dict.taglio.a);
-  const c = insertCuts(open, asset.dict, spec);
+  const { dict, svg } = ASSETS[spec.id];
+  const open = openAtTeeth(svg.outline, svg.cut.from, svg.cut.to);
+  const c = insertCuts(open, dict, svg.cut, spec.teeth);
   let inner = '<path d="' + toD(c.start, c.segs) + ' Z" class="key-line"/>';
-  for (const foro of asset.dict.fori) {
-    inner += '<circle cx="' + f(foro.cx) + '" cy="' + f(foro.cy) + '" r="' + f(foro.r) + '" class="key-line"/>';
-    if (foro.anello) {
-      inner += '<circle cx="' + f(foro.cx) + '" cy="' + f(foro.cy) + '" r="' + f(foro.anello) + '" class="key-line"/>';
-    }
+  const onFace = (e) => !e.face || e.face === face;
+  for (const o of svg.circles.filter(onFace)) {
+    inner += '<circle cx="' + f(o.cx) + '" cy="' + f(o.cy) + '" r="' + f(o.r) + '" class="key-line"/>';
   }
-  let minY = 0, maxY = 0, maxX = 0;
-  const pts = [loop.start].concat(...loop.segs.map((s) => [s.from, s.pts.slice(-2)]));
-  for (const p of pts) {
-    minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); maxX = Math.max(maxX, p[0]);
-  }
-  return { inner, w: maxX + PAD * 2, hTop: -minY + PAD, hBot: maxY + PAD, yZero: -minY + PAD };
+  for (const d of svg.details.filter(onFace)) inner += drawPath(d.loop, 'key-detail');
+  return { inner, box: bounds(points(svg.outline)) };
 }
 
+// 1:1 scale: one viewBox unit is one millimetre, like width and height.
+// All views share the same axis, so blade and section stay aligned.
 function renderKey(spec) {
-  let panels;
-  if (spec.view === 'primary') panels = [['primary', renderFace(spec, 'primary')]];
-  else if (spec.view === 'secondary') panels = [['secondary', renderFace(spec, 'secondary')]];
-  else panels = [['primary', renderFace(spec, 'primary')], ['secondary', renderFace(spec, 'secondary')]];
-
-  const gap = 10;
-  const pad = PAD;
-  let W = pad, H = 0;
-  for (const [, p] of panels) { W += p.w + (panels.length > 1 ? gap : 0); H = Math.max(H, p.hTop + p.hBot); }
-  W += pad - (panels.length > 1 ? gap : 0);
-
-  let body = '';
-  let x = pad;
-  for (const [face, p] of panels) {
-    if (face === 'secondary') {
-      // la secondaria e' la chiave girata: riflesso del pannello, non rotazione
-      body += '<g transform="translate(' + f(x + p.w) + ',' + f(p.yZero) + ') scale(-1,1)">' + p.inner + '</g>';
+  const { svg } = ASSETS[spec.id];
+  const axis = bounds(points(svg.outline));
+  let x = PAD, body = '';
+  for (const view of spec.view) {
+    const y = f(PAD - axis.y0);
+    if (view === 'front') {
+      const b = bounds(points(svg.section));
+      body += '<g transform="translate(' + f(x - b.x0) + ',' + y + ')">' + drawPath(svg.section, 'key-section') + '</g>';
+      x += b.x1 - b.x0 + GAP;
     } else {
-      body += '<g transform="translate(' + f(x) + ',' + f(p.yZero) + ')">' + p.inner + '</g>';
+      const { inner, box } = renderFace(spec, view);
+      // the secondary face is the key turned over: mirrored panel
+      const mirrored = view === 'secondary';
+      body += '<g transform="translate(' + f(mirrored ? x + box.x1 : x - box.x0) + ',' + y + ')' +
+        (mirrored ? ' scale(-1,1)' : '') + '">' + inner + '</g>';
+      x += box.x1 - box.x0 + GAP;
     }
-    x += p.w + gap;
   }
-
-  const label = 'Chiave ' + spec.nomeGrezzo + ' ' + PROFILI.v + ', ' + spec.depths.length + ' denti, vista ' +
-    (spec.view === 'both' ? 'primaria + secondaria' : spec.view);
+  const W = f(x - GAP + PAD), H = f(axis.y1 - axis.y0 + 2 * PAD);
+  const label = 'Key ' + spec.blankName + ', code ' + spec.teeth.join('') + ', views: ' + spec.view.join(', ');
   const style = '<style>' +
     '.key-line{fill:none;stroke:#111;stroke-width:0.4;stroke-linejoin:round;stroke-linecap:round}' +
+    '.key-detail{fill:none;stroke:#555;stroke-width:0.2;stroke-linejoin:round;stroke-linecap:round}' +
+    '.key-section{fill:none;stroke:#111;stroke-width:0.3;stroke-linejoin:round}' +
     '</style>';
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + f(W) + ' ' + f(H) +
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H +
     '" role="img" aria-label="' + escapeHtml(label) + '" class="key-svg">' + style + body + '</svg>';
 }
 
@@ -461,32 +499,40 @@ function renderKey(spec) {
 // ---------------------------------------------------------------------------
 class FrePlugin extends Plugin {
   async onload() {
-    await caricaAsset(this.app, this.manifest.dir);
-    const render = (source, el) => {
+    await loadAssets(this.app, this.manifest.dir);
+    this.registerMarkdownCodeBlockProcessor(BLOCK_LANGUAGE, (source, el, ctx) => {
       el.classList.add('fre');
-      try {
-        const spec = parseSource(source);
-        el.innerHTML =
-          (spec.name ? '<div class="fre-name">' + escapeHtml(spec.name) + '</div>' : '') +
-          renderKey(spec);
-      } catch (err) {
+      const showError = (err) => {
         el.innerHTML = '<div class="fre-error">' + escapeHtml(err.message) + '</div>';
+      };
+      const draw = (types) => {
+        try {
+          const spec = parseSource(pickType(types), source);
+          el.innerHTML =
+            (spec.name ? '<div class="fre-name">' + escapeHtml(spec.name) + '</div>' : '') +
+            renderKey(spec);
+        } catch (err) {
+          showError(err);
+        }
+      };
+      const info = ctx.getSectionInfo(el);
+      if (info) {
+        const section = info.text.split('\n').slice(info.lineStart, info.lineEnd + 1).join('\n');
+        const types = blockTypes(section, source);
+        if (types.length) return draw(types);
       }
-    };
-    for (const lang of BLOCK_LANGUAGES) {
-      this.registerMarkdownCodeBlockProcessor(lang, render);
-    }
+      // no section info (e.g. PDF export, embeds): search the whole note
+      const file = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
+      if (!file) return draw([]);
+      return this.app.vault.cachedRead(file).then((text) => draw(blockTypes(text, source)), showError);
+    });
   }
 }
 
 module.exports = FrePlugin;
 module.exports.default = FrePlugin;
-// hook per i test (Node) e per il tooling di authoring
-module.exports._registraAsset = registraAsset;
-module.exports._assets = ASSETS;
-module.exports._errori = ASSET_ERRORI;
+// hooks for blueprint/validate.js
+module.exports._registerAsset = registerAsset;
 module.exports._parse = parseSource;
+module.exports._blockTypes = blockTypes;
 module.exports._render = renderKey;
-module.exports._face = renderFace;
-module.exports._parsePath = parsePath;
-module.exports._toD = toD;

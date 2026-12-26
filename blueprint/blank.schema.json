@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frè key blank (assets/<id>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "blade",
+    "pins"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$",
+      "description": "Same as the .json and .svg file names"
+    },
+    "name": {
+      "type": "string",
+      "description": "Brand and blank code"
+    },
+    "blade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "length",
+        "height",
+        "thickness"
+      ],
+      "properties": {
+        "length": {
+          "type": "number",
+          "description": "From shoulder to tip, mm",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "description": "Uncut blade, mm",
+          "exclusiveMinimum": 0
+        },
+        "thickness": {
+          "type": "number",
+          "description": "mm",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "positions",
+        "heights",
+        "angle",
+        "flat"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Pins in the cylinder"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Distance of each pin from the shoulder, mm, increasing"
+        },
+        "heights": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[0-9]$"
+          },
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "For each code digit: blade height left at the bottom of the cut, measured from the back, mm"
+        },
+        "angle": {
+          "type": "number",
+          "description": "V opening angle, degrees",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 180
+        },
+        "flat": {
+          "type": "number",
+          "description": "Flat at the bottom of the cut, mm",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

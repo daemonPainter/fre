@@ -1,0 +1,22 @@
+{
+  "id": "cs206",
+  "name": "Silca CS206 (CISA)",
+  "blade": {
+    "length": 27.0,
+    "height": 8.4,
+    "thickness": 2.2
+  },
+  "pins": {
+    "count": 5,
+    "positions": [4, 8, 12, 16, 20],
+    "heights": {
+      "1": 8.0,
+      "2": 7.5,
+      "3": 7.0,
+      "4": 6.5,
+      "5": 6.0
+    },
+    "angle": 90,
+    "flat": 0.5
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "generic",
+  "name": "Generic key",
+  "blade": {
+    "length": 28,
+    "height": 6,
+    "thickness": 2
+  },
+  "pins": {
+    "count": 5,
+    "positions": [3.5, 7.75, 12, 16.25, 20.5],
+    "heights": {
+      "1": 5.6,
+      "2": 5.2,
+      "3": 4.8,
+      "4": 4.4,
+      "5": 4
+    },
+    "angle": 90,
+    "flat": 0.5
+  }
+}
